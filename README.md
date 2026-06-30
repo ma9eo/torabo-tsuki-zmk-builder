@@ -30,9 +30,9 @@ git clone https://github.com/sekigon-gonnoc/zmk-keyboard-torabo-tsuki-lp.git \
 
 ```bash
 ./build.sh <path>                    # build.yaml の全ターゲットをビルド
-./build.sh <path> <filter>           # 名前に <filter> を含むターゲットだけビルド
+./build.sh <path> <filter>...        # 名前に <filter> を含むターゲットだけビルド（複数指定で OR 一致）
 ./build.sh <path> --list             # ターゲット一覧と使用イメージを表示（ビルドしない）
-./build.sh <path> <filter> --flash   # ビルドして続けて UF2 ドライブへ書き込む（1つに絞る）
+./build.sh <path> <filter>... --flash   # ビルドして続けて UF2 ドライブへ書き込む
 ```
 
 例:
@@ -42,9 +42,12 @@ git clone https://github.com/sekigon-gonnoc/zmk-keyboard-torabo-tsuki-lp.git \
 ./build.sh keyboards/tt               # 全部ビルド（初回は zmk + モジュール取得。重い）
 ./build.sh keyboards/tt right         # 右手側だけビルド
 ./build.sh keyboards/tt settings_reset
+./build.sh keyboards/tt left right    # 左右だけビルド（複数 filter は OR 一致）
 ./build.sh keyboards/tt right --flash # 右手をビルドしてそのまま書き込み
+./build.sh keyboards/tt left right --flash  # 左右を順にビルドして1つずつ書き込み
 ```
 
+- `filter` は**複数指定でき**、いずれかに部分一致したターゲットが対象になる（OR 一致）。
 - オプションは短縮形も使える: `--list`=`-l` / `--flash`=`-f`。
 - 出力は `firmware/<artifact-name>.uf2`（`build.yaml` の `artifact-name`、無ければ `<board>-<shield>`）。
 - ツールチェーンイメージは自動判定（下記）。`IMAGE=...` で上書き可。
@@ -52,7 +55,7 @@ git clone https://github.com/sekigon-gonnoc/zmk-keyboard-torabo-tsuki-lp.git \
 ### 書き込み（--flash）
 `--flash` は **ビルドして、続けてそのまま `firmware/<name>.uf2` を UF2 ブートローダへコピー**する（UF2 ボード向け）。
 
-- `filter` で**1ターゲットに絞る**こと（複数一致するとエラーで候補を表示）。
+- 複数一致した場合は**一致した順に「ビルド→書き込み」を1つずつ**繰り返す（split の左右をまとめて焼ける）。1つに絞りたければ `filter` を具体的にする。
 - 焼き先は `INFO_UF2.TXT` を持つドライブを**自動検出**:
   - **Linux / macOS**: マウント済みドライブを走査（`/run/media`・`/media`・`/Volumes`）して `cp`。
   - **WSL2**: **Windows 側でドライブ文字を検出し PowerShell でコピー**する

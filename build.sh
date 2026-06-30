@@ -12,23 +12,23 @@ docker info >/dev/null 2>&1 || {
   echo "ERROR: can't talk to the Docker daemon (running? in the 'docker' group?)"; exit 1; }
 
 usage() {
-  echo "usage: $0 <repo-path> [filter] [--list|--flash]"
-  echo "  <repo-path>  clone 済みキーボードリポジトリへのパス（例: keyboards/<name>）"
-  echo "  filter       ターゲット名への部分一致（ビルド/フラッシュ対象を絞る）"
-  echo "  --list, -l   ターゲット一覧を表示するだけ"
-  echo "  --flash, -f  ビルドして続けて書き込む（filter で1つに絞る）"
+  echo "usage: $0 <repo-path> [filter...] [--list|--flash]"
+  echo "  <repo-path>   clone 済みキーボードリポジトリへのパス（例: keyboards/<name>）"
+  echo "  filter        ターゲット名への部分一致（複数指定で OR。ビルド/フラッシュ対象を絞る）"
+  echo "  --list, -l    ターゲット一覧を表示するだけ"
+  echo "  --flash, -f   ビルドして続けて書き込む（一致した順に1つずつ）"
   exit 1
 }
 
 [ $# -ge 1 ] || usage
 SPEC="$1"; shift
-MODE="build"; FILTER=""
+MODE="build"; FILTERS=()
 for a in "$@"; do
   case "$a" in
-    --list|-l)   MODE="list" ;;
-    --flash|-f)  MODE="flash" ;;
+    --list|-l)         MODE="list" ;;
+    --flash|-f)        MODE="flash" ;;
     -*)      echo "unknown option: $a"; usage ;;
-    *)       FILTER="$a" ;;
+    *)       FILTERS+=("$a") ;;
   esac
 done
 
@@ -123,8 +123,8 @@ while IFS= read -r line; do TARGETS+=("$line"); done < <(parse_targets)
 if [ "$MODE" != "flash" ]; then
   echo "repo:    $REPO"
   echo "image:   $IMAGE_R"
-  if [ -n "$FILTER" ]; then
-    echo "targets: ${#TARGETS[@]}  (filter: $FILTER)"
+  if [ "${#FILTERS[@]}" -gt 0 ]; then
+    echo "targets: ${#TARGETS[@]}  (filter: ${FILTERS[*]})"
   else
     echo "targets: ${#TARGETS[@]}"
   fi
@@ -246,26 +246,29 @@ _wsl_uf2_letters() {
   ' 2>/dev/null | tr -d ' \r'
 }
 
-# filter で対象ターゲットを抽出
+# filter で対象ターゲットを抽出（複数 filter は OR 一致。順序は build.yaml のまま）
 MATCHES=()
 for line in "${TARGETS[@]}"; do
   IFS=$'\t' read -r name board shield snippet cmake <<<"$line"
-  if [ -z "$FILTER" ] || [[ "$name" == *"$FILTER"* ]]; then MATCHES+=("$line"); fi
-done
-[ "${#MATCHES[@]}" -gt 0 ] || { echo "no targets matched filter '$FILTER'"; exit 1; }
-
-# flash モード: 1ターゲットに絞ってビルド → そのまま書き込む
-if [ "$MODE" = "flash" ]; then
-  if [ "${#MATCHES[@]}" -ne 1 ]; then
-    echo "ERROR: --flash は1ターゲットに絞ってください（${#MATCHES[@]} 件一致）。filter で指定:"
-    for line in "${MATCHES[@]}"; do IFS=$'\t' read -r name _ <<<"$line"; echo "  - $name"; done
-    exit 1
+  if [ "${#FILTERS[@]}" -eq 0 ]; then
+    MATCHES+=("$line")
+  else
+    for f in "${FILTERS[@]}"; do
+      [[ "$name" == *"$f"* ]] && { MATCHES+=("$line"); break; }
+    done
   fi
-  IFS=$'\t' read -r name board shield snippet cmake <<<"${MATCHES[0]}"
-  echo "----------------------------------------------------------------"
-  build_one "$name" "$board" "$shield" "$snippet" "$cmake"
-  echo "================================================================"
-  do_flash "$FW_DIR/$name.uf2"
+done
+[ "${#MATCHES[@]}" -gt 0 ] || { echo "no targets matched filter: ${FILTERS[*]}"; exit 1; }
+
+# flash モード: 一致した順にビルド → そのまま書き込む
+if [ "$MODE" = "flash" ]; then
+  for line in "${MATCHES[@]}"; do
+    IFS=$'\t' read -r name board shield snippet cmake <<<"$line"
+    echo "----------------------------------------------------------------"
+    build_one "$name" "$board" "$shield" "$snippet" "$cmake"
+    echo ">> flash $name"
+    do_flash "$FW_DIR/$name.uf2"
+  done
   exit 0
 fi
 
