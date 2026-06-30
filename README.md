@@ -29,9 +29,10 @@ git clone https://github.com/sekigon-gonnoc/zmk-keyboard-torabo-tsuki-lp.git \
   しまうので、分けたい場合は clone 先ディレクトリ名を変える。
 
 ```bash
-./build.sh <path>            # build.yaml の全ターゲットをビルド
-./build.sh <path> <filter>   # 名前に <filter> を含むターゲットだけビルド
-./build.sh <path> --list     # ターゲット一覧と使用イメージを表示（ビルドしない）
+./build.sh <path>                    # build.yaml の全ターゲットをビルド
+./build.sh <path> <filter>           # 名前に <filter> を含むターゲットだけビルド
+./build.sh <path> --list             # ターゲット一覧と使用イメージを表示（ビルドしない）
+./build.sh <path> <filter> --flash   # 既存 .uf2 を UF2 ドライブへ書き込む（要事前ビルド・1つに絞る）
 ```
 
 例:
@@ -39,12 +40,25 @@ git clone https://github.com/sekigon-gonnoc/zmk-keyboard-torabo-tsuki-lp.git \
 ```bash
 ./build.sh keyboards/tt --list        # まず一覧を確認
 ./build.sh keyboards/tt               # 全部ビルド（初回は zmk + モジュール取得。重い）
-./build.sh keyboards/tt right         # 右手側だけ
+./build.sh keyboards/tt right         # 右手側だけビルド
 ./build.sh keyboards/tt settings_reset
+./build.sh keyboards/tt right --flash # 右手の uf2 を書き込み（先にビルドが必要）
 ```
 
 - 出力は `firmware/<artifact-name>.uf2`（`build.yaml` の `artifact-name`、無ければ `<board>-<shield>`）。
 - ツールチェーンイメージは自動判定（下記）。`IMAGE=...` で上書き可。
+
+### 書き込み（--flash）
+`--flash` は **ビルドはせず、既存の `firmware/<name>.uf2` を UF2 ブートローダへコピー**する（UF2 ボード向け）。
+先に `./build.sh <path> <filter>` でビルドしておくこと（uf2 が無ければエラーでビルド手順を案内）。
+
+- `filter` で**1ターゲットに絞る**こと（複数一致するとエラーで候補を表示）。
+- 焼き先は `INFO_UF2.TXT` を持つドライブを**自動検出**:
+  - **Linux / macOS**: マウント済みドライブを走査（`/run/media`・`/media`・`/Volumes`）して `cp`。
+  - **WSL2**: **Windows 側でドライブ文字を検出し PowerShell でコピー**する
+- 見つからない間は**ブートローダ待ち**でポーリング
+- **複数挿さっている場合はどれにコピーするか確認**する
+- split は左右それぞれをブートローダモードにして1つずつ実行する
 
 ## ツールチェーンイメージ
 

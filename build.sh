@@ -6,14 +6,31 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FW_DIR="$HERE/firmware"
 WS_DIR="$HERE/.workspaces"
 DEFAULT_IMAGE="zmkfirmware/zmk-build-arm:3.5-branch"   # 自動判定できない時のフォールバック
+IS_WSL=0; grep -qiE 'microsoft|wsl' /proc/version 2>/dev/null && IS_WSL=1
 
 docker info >/dev/null 2>&1 || {
   echo "ERROR: can't talk to the Docker daemon (running? in the 'docker' group?)"; exit 1; }
 
-usage() { echo "usage: $0 <repo-path> [filter|--list]   (repo-path = a cloned keyboard repo, e.g. keyboards/<name>)"; exit 1; }
+usage() {
+  echo "usage: $0 <repo-path> [filter] [--list|--flash]"
+  echo "  <repo-path>  clone 済みキーボードリポジトリへのパス（例: keyboards/<name>）"
+  echo "  filter       ターゲット名への部分一致（ビルド/フラッシュ対象を絞る）"
+  echo "  --list       ターゲット一覧を表示するだけ"
+  echo "  --flash      既存の firmware/<name>.uf2 を書き込む（ビルドはしない。filter で1つに絞る）"
+  exit 1
+}
 
 [ $# -ge 1 ] || usage
-SPEC="$1"; FILTER="${2:-}"
+SPEC="$1"; shift
+MODE="build"; FILTER=""
+for a in "$@"; do
+  case "$a" in
+    --list)  MODE="list" ;;
+    --flash) MODE="flash" ;;
+    -*)      echo "unknown option: $a"; usage ;;
+    *)       FILTER="$a" ;;
+  esac
+done
 
 # --- <repo> をローカルパス(REPO)に解決 ---------------------------------------
 resolve_repo() {
@@ -102,25 +119,28 @@ TARGETS=()
 while IFS= read -r line; do TARGETS+=("$line"); done < <(parse_targets)
 [ "${#TARGETS[@]}" -gt 0 ] || { echo "ERROR: no targets parsed from build.yaml"; exit 1; }
 
-echo "repo:    $REPO"
-echo "image:   $IMAGE_R"
-if [ -n "$FILTER" ] && [ "$FILTER" != "--list" ]; then
-  echo "targets: ${#TARGETS[@]}  (build filter: $FILTER)"
-else
-  echo "targets: ${#TARGETS[@]}"
+# flash は一覧不要なので list/build のときだけカタログ表示
+if [ "$MODE" != "flash" ]; then
+  echo "repo:    $REPO"
+  echo "image:   $IMAGE_R"
+  if [ -n "$FILTER" ]; then
+    echo "targets: ${#TARGETS[@]}  (filter: $FILTER)"
+  else
+    echo "targets: ${#TARGETS[@]}"
+  fi
+  echo
+  i=0
+  for line in "${TARGETS[@]}"; do
+    IFS=$'\t' read -r name board shield snippet cmake <<<"$line"
+    i=$((i + 1))
+    printf '  %2d. %s\n' "$i" "$name"
+    printf '        board=%-11s shield=%s\n' "$board" "${shield:--}"
+    [ -n "$snippet" ] && printf '        snippet=%s\n' "$snippet"
+    [ -n "$cmake" ]   && printf '        cmake=%s\n'   "$cmake"
+  done
 fi
-echo
-i=0
-for line in "${TARGETS[@]}"; do
-  IFS=$'\t' read -r name board shield snippet cmake <<<"$line"
-  i=$((i + 1))
-  printf '  %2d. %s\n' "$i" "$name"
-  printf '        board=%-11s shield=%s\n' "$board" "${shield:--}"
-  [ -n "$snippet" ] && printf '        snippet=%s\n' "$snippet"
-  [ -n "$cmake" ]   && printf '        cmake=%s\n'   "$cmake"
-done
 
-if [ "$FILTER" = "--list" ]; then exit 0; fi
+[ "$MODE" = "list" ] && exit 0
 
 # --- 1ターゲットをビルド -----------------------------------------------------
 build_one() {
@@ -154,13 +174,107 @@ build_one() {
   echo ">> firmware/$name.uf2"
 }
 
-built=0
+# --- 出来た .uf2 を UF2 ブートローダへ書き込む -------------------------------
+# WSL2 は USB ドライブを /mnt に自動マウントしないので、Windows 側でドライブを探して
+# PowerShell でコピー。Linux/macOS は INFO_UF2.TXT を持つマウント済みドライブへ cp。
+do_flash() {
+  local uf2="$1"
+  [ -f "$uf2" ] || { echo "ERROR: $uf2 が見つかりません"; exit 1; }
+  if [ "$IS_WSL" = 1 ]; then flash_wsl "$uf2"; else flash_unix "$uf2"; fi
+}
+
+# 候補番号を選ばせて REPLY_SEL に入れる（1件なら即決定）
+_choose() {  # $1=ラベル, 残り=候補
+  local label="$1"; shift
+  if [ "$#" -eq 1 ]; then REPLY_SEL="$1"; return; fi
+  echo "複数の UF2 ドライブが見つかりました:" >&2
+  local i=1 c; for c in "$@"; do echo "  $i) $c" >&2; i=$((i + 1)); done
+  [ -t 0 ] || { echo "ERROR: 非対話環境で複数検出。1つだけにしてください" >&2; exit 1; }
+  local sel
+  while :; do
+    printf "%s [1-%d]: " "$label" "$#" >&2
+    read -r sel || exit 1
+    if [[ "$sel" =~ ^[0-9]+$ ]] && [ "$sel" -ge 1 ] && [ "$sel" -le "$#" ]; then break; fi
+    echo "  無効な入力です" >&2
+  done
+  eval "REPLY_SEL=\${$sel}"   # shift 済みなので候補は $1.. に並ぶ
+}
+
+flash_unix() {  # Linux / macOS
+  local uf2="$1" drives=() d tries=0
+  while :; do
+    drives=()
+    for d in /run/media/*/* /media/*/* /media/* /Volumes/*; do
+      if [ -d "$d" ] && [ -f "$d/INFO_UF2.TXT" ]; then drives+=("$d"); fi
+    done
+    [ "${#drives[@]}" -gt 0 ] && break
+    [ "$tries" -eq 0 ] && echo ">> UF2 ドライブ待ち。キーボードをブートローダモードに... (Ctrl-C で中止)"
+    tries=$((tries + 1)); [ "$tries" -ge 180 ] && { echo "ERROR: タイムアウト"; exit 1; }
+    sleep 1
+  done
+  _choose "どれにコピーしますか？" "${drives[@]}"
+  echo ">> flashing $(basename "$uf2") -> $REPLY_SEL"
+  cp "$uf2" "$REPLY_SEL/" && sync
+  echo ">> done（デバイスが自動でリブートします）"
+}
+
+flash_wsl() {  # WSL2: Windows のドライブを探して PowerShell でコピー
+  local uf2="$1" letters=() L tries=0
+  while :; do
+    letters=()
+    while IFS= read -r L; do [ -n "$L" ] && letters+=("$L"); done < <(_wsl_uf2_letters)
+    [ "${#letters[@]}" -gt 0 ] && break
+    [ "$tries" -eq 0 ] && echo ">> UF2 ドライブ待ち。キーボードをブートローダモードに... (Ctrl-C で中止)"
+    tries=$((tries + 1)); [ "$tries" -ge 180 ] && { echo "ERROR: タイムアウト"; exit 1; }
+    sleep 1
+  done
+  local labels=(); for L in "${letters[@]}"; do labels+=("$L:"); done
+  _choose "どれにコピーしますか？" "${labels[@]}"
+  L="${REPLY_SEL%:}"
+  local src; src="$(wslpath -w "$uf2")"
+  echo ">> flashing $(basename "$uf2") -> ${L}:"
+  powershell.exe -NoProfile -Command "Copy-Item -LiteralPath '$src' -Destination '${L}:\\'" >/dev/null 2>&1 || true
+  echo ">> done"
+}
+
+# INFO_UF2.TXT を持つ Windows ドライブ文字を列挙（1行1文字）
+_wsl_uf2_letters() {
+  powershell.exe -NoProfile -Command '
+    Get-Volume | Where-Object DriveLetter |
+      Where-Object { Test-Path (($_.DriveLetter) + ":\INFO_UF2.TXT") } |
+      ForEach-Object { $_.DriveLetter }
+  ' 2>/dev/null | tr -d ' \r'
+}
+
+# filter で対象ターゲットを抽出
+MATCHES=()
 for line in "${TARGETS[@]}"; do
   IFS=$'\t' read -r name board shield snippet cmake <<<"$line"
-  [ -n "$FILTER" ] && [[ "$name" != *"$FILTER"* ]] && continue           # filter 指定時は名前で絞り込み
+  if [ -z "$FILTER" ] || [[ "$name" == *"$FILTER"* ]]; then MATCHES+=("$line"); fi
+done
+[ "${#MATCHES[@]}" -gt 0 ] || { echo "no targets matched filter '$FILTER'"; exit 1; }
+
+# flash モード: ビルドはせず、既存の firmware/<name>.uf2 を書き込むだけ
+if [ "$MODE" = "flash" ]; then
+  if [ "${#MATCHES[@]}" -ne 1 ]; then
+    echo "ERROR: --flash は1ターゲットに絞ってください（${#MATCHES[@]} 件一致）。filter で指定:"
+    for line in "${MATCHES[@]}"; do IFS=$'\t' read -r name _ <<<"$line"; echo "  - $name"; done
+    exit 1
+  fi
+  IFS=$'\t' read -r fname _ <<<"${MATCHES[0]}"
+  uf2="$FW_DIR/$fname.uf2"
+  [ -f "$uf2" ] || { echo "ERROR: $uf2 がありません。先にビルドしてください:"; echo "    ./build.sh $SPEC $fname"; exit 1; }
+  do_flash "$uf2"
+  exit 0
+fi
+
+# build モード: 一致したターゲットをビルド
+built=0
+for line in "${MATCHES[@]}"; do
+  IFS=$'\t' read -r name board shield snippet cmake <<<"$line"
   echo "----------------------------------------------------------------"
   build_one "$name" "$board" "$shield" "$snippet" "$cmake"
-  built=$((built+1))
+  built=$((built + 1))
 done
 echo "================================================================"
-[ "$built" -gt 0 ] && echo "built $built target(s) -> firmware/" || echo "no targets matched filter '$FILTER'"
+echo "built $built target(s) -> firmware/"
