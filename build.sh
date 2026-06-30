@@ -102,12 +102,22 @@ TARGETS=()
 while IFS= read -r line; do TARGETS+=("$line"); done < <(parse_targets)
 [ "${#TARGETS[@]}" -gt 0 ] || { echo "ERROR: no targets parsed from build.yaml"; exit 1; }
 
-echo "repo:   $REPO"
-echo "image:  $IMAGE_R"
-echo "targets:${FILTER:+ (filter: $FILTER)}"
+echo "repo:    $REPO"
+echo "image:   $IMAGE_R"
+if [ -n "$FILTER" ] && [ "$FILTER" != "--list" ]; then
+  echo "targets: ${#TARGETS[@]}  (build filter: $FILTER)"
+else
+  echo "targets: ${#TARGETS[@]}"
+fi
+echo
+i=0
 for line in "${TARGETS[@]}"; do
   IFS=$'\t' read -r name board shield snippet cmake <<<"$line"
-  printf '  %-42s board=%s shield=%s%s\n' "$name" "$board" "${shield:-–}" "${snippet:+ snippet='$snippet'}"
+  i=$((i + 1))
+  printf '  %2d. %s\n' "$i" "$name"
+  printf '        board=%-11s shield=%s\n' "$board" "${shield:--}"
+  [ -n "$snippet" ] && printf '        snippet=%s\n' "$snippet"
+  [ -n "$cmake" ]   && printf '        cmake=%s\n'   "$cmake"
 done
 
 if [ "$FILTER" = "--list" ]; then exit 0; fi
