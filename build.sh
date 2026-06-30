@@ -47,7 +47,9 @@ OUT="$FW_DIR/$NAME"        # 出力 .uf2 はリポジトリごとに firmware/<n
 
 # --- ツールチェーンイメージを自動判定 ----------------------------------------
 # config/west.yml が pin した zmk の remote/revision を awk で取り出し、その zmk タグの
-# .devcontainer/Dockerfile の FROM を curl で引く。IMAGE= 指定時はそちらを優先。
+# .devcontainer/Dockerfile の FROM を curl で引く。こうするとリポジトリが pin した zmk
+# （＝ Zephyr バージョン）と常にイメージが一致する（例: zmk v0.3 → zmkfirmware/zmk-dev-arm:3.5）。
+# 判定できない時は DEFAULT_IMAGE にフォールバック。IMAGE= 指定時はそちらを優先。
 detect_image() {
   if [ -n "${IMAGE:-}" ]; then echo "$IMAGE"; return; fi
   local info base name rev raw img
