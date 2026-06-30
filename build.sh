@@ -15,8 +15,8 @@ usage() {
   echo "usage: $0 <repo-path> [filter] [--list|--flash]"
   echo "  <repo-path>  clone 済みキーボードリポジトリへのパス（例: keyboards/<name>）"
   echo "  filter       ターゲット名への部分一致（ビルド/フラッシュ対象を絞る）"
-  echo "  --list       ターゲット一覧を表示するだけ"
-  echo "  --flash      ビルドして続けて書き込む（filter で1つに絞る）"
+  echo "  --list, -l   ターゲット一覧を表示するだけ"
+  echo "  --flash, -f  ビルドして続けて書き込む（filter で1つに絞る）"
   exit 1
 }
 
@@ -25,8 +25,8 @@ SPEC="$1"; shift
 MODE="build"; FILTER=""
 for a in "$@"; do
   case "$a" in
-    --list)  MODE="list" ;;
-    --flash) MODE="flash" ;;
+    --list|-l)   MODE="list" ;;
+    --flash|-f)  MODE="flash" ;;
     -*)      echo "unknown option: $a"; usage ;;
     *)       FILTER="$a" ;;
   esac

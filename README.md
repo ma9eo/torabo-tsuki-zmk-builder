@@ -45,6 +45,7 @@ git clone https://github.com/sekigon-gonnoc/zmk-keyboard-torabo-tsuki-lp.git \
 ./build.sh keyboards/tt right --flash # 右手をビルドしてそのまま書き込み
 ```
 
+- オプションは短縮形も使える: `--list`=`-l` / `--flash`=`-f`。
 - 出力は `firmware/<artifact-name>.uf2`（`build.yaml` の `artifact-name`、無ければ `<board>-<shield>`）。
 - ツールチェーンイメージは自動判定（下記）。`IMAGE=...` で上書き可。
 
