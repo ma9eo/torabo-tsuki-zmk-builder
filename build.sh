@@ -16,7 +16,7 @@ usage() {
   echo "  <repo-path>  clone 済みキーボードリポジトリへのパス（例: keyboards/<name>）"
   echo "  filter       ターゲット名への部分一致（ビルド/フラッシュ対象を絞る）"
   echo "  --list       ターゲット一覧を表示するだけ"
-  echo "  --flash      既存の firmware/<name>.uf2 を書き込む（ビルドはしない。filter で1つに絞る）"
+  echo "  --flash      ビルドして続けて書き込む（filter で1つに絞る）"
   exit 1
 }
 
@@ -254,17 +254,18 @@ for line in "${TARGETS[@]}"; do
 done
 [ "${#MATCHES[@]}" -gt 0 ] || { echo "no targets matched filter '$FILTER'"; exit 1; }
 
-# flash モード: ビルドはせず、既存の firmware/<name>.uf2 を書き込むだけ
+# flash モード: 1ターゲットに絞ってビルド → そのまま書き込む
 if [ "$MODE" = "flash" ]; then
   if [ "${#MATCHES[@]}" -ne 1 ]; then
     echo "ERROR: --flash は1ターゲットに絞ってください（${#MATCHES[@]} 件一致）。filter で指定:"
     for line in "${MATCHES[@]}"; do IFS=$'\t' read -r name _ <<<"$line"; echo "  - $name"; done
     exit 1
   fi
-  IFS=$'\t' read -r fname _ <<<"${MATCHES[0]}"
-  uf2="$FW_DIR/$fname.uf2"
-  [ -f "$uf2" ] || { echo "ERROR: $uf2 がありません。先にビルドしてください:"; echo "    ./build.sh $SPEC $fname"; exit 1; }
-  do_flash "$uf2"
+  IFS=$'\t' read -r name board shield snippet cmake <<<"${MATCHES[0]}"
+  echo "----------------------------------------------------------------"
+  build_one "$name" "$board" "$shield" "$snippet" "$cmake"
+  echo "================================================================"
+  do_flash "$FW_DIR/$name.uf2"
   exit 0
 fi
 
