@@ -42,6 +42,7 @@ resolve_repo() {
 resolve_repo "$SPEC"
 NAME="$(basename "$REPO")"
 WS="$WS_DIR/$NAME"
+OUT="$FW_DIR/$NAME"        # 出力 .uf2 はリポジトリごとに firmware/<name>/ へ
 [ -f "$REPO/build.yaml" ] || { echo "ERROR: $REPO/build.yaml not found"; exit 1; }
 
 # --- ツールチェーンイメージを自動判定 ----------------------------------------
@@ -145,7 +146,7 @@ fi
 # --- 1ターゲットをビルド -----------------------------------------------------
 build_one() {
   local name="$1" board="$2" shield="$3" snippet="$4" cmake="$5"
-  mkdir -p "$FW_DIR" "$WS/.home" "$WS/config"
+  mkdir -p "$OUT" "$WS/.home" "$WS/config"
   cp -R "$REPO/config/." "$WS/config/"          # keymap/.conf を workspace に反映
 
   local tty=(); [ -t 0 ] && tty=(-it)
@@ -170,8 +171,8 @@ build_one() {
 
   local out="$WS/build/$name/zephyr/zmk.uf2"
   [ -f "$out" ] || { echo "ERROR: no zmk.uf2 at $out"; return 1; }
-  cp "$out" "$FW_DIR/$name.uf2"
-  echo ">> firmware/$name.uf2"
+  cp "$out" "$OUT/$name.uf2"
+  echo ">> firmware/$NAME/$name.uf2"
 }
 
 # --- 出来た .uf2 を UF2 ブートローダへ書き込む -------------------------------
@@ -267,7 +268,7 @@ if [ "$MODE" = "flash" ]; then
     echo "----------------------------------------------------------------"
     build_one "$name" "$board" "$shield" "$snippet" "$cmake"
     echo ">> flash $name"
-    do_flash "$FW_DIR/$name.uf2"
+    do_flash "$OUT/$name.uf2"
   done
   exit 0
 fi
@@ -281,4 +282,4 @@ for line in "${MATCHES[@]}"; do
   built=$((built + 1))
 done
 echo "================================================================"
-echo "built $built target(s) -> firmware/"
+echo "built $built target(s) -> firmware/$NAME/"

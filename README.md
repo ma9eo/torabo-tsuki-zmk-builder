@@ -24,9 +24,9 @@ git clone https://github.com/sekigon-gonnoc/zmk-keyboard-torabo-tsuki-lp.git \
 あとは `build.sh` でビルド。`<path>` は clone 済みリポジトリへの**ローカルパス**:
 
 - `<path>/config` があれば対象のリポジトリと判定するだけなので、**置き場所は任意**（相対/絶対、このディレクトリの外でも可）。
-- ただし west workspace と出力は **パスの basename 基準** で `.workspaces/<basename>/`・
-  `firmware/<artifact-name>.uf2` に作られる。**同じ basename の別 repo は workspace を共有**して
-  しまうので、分けたい場合は clone 先ディレクトリ名を変える。
+- west workspace も出力も **パスの basename 基準** で `.workspaces/<basename>/`・
+  `firmware/<basename>/` にリポジトリごとに分けて作られる。**同じ basename の別 repo は
+  これらを共有**してしまうので、分けたい場合は clone 先ディレクトリ名を変える。
 
 ```bash
 ./build.sh <path>                    # build.yaml の全ターゲットをビルド
@@ -49,7 +49,7 @@ git clone https://github.com/sekigon-gonnoc/zmk-keyboard-torabo-tsuki-lp.git \
 
 - `filter` は**複数指定でき**、いずれかに部分一致したターゲットが対象になる（OR 一致）。
 - オプションは短縮形も使える: `--list`=`-l` / `--flash`=`-f`。
-- 出力は `firmware/<artifact-name>.uf2`（`build.yaml` の `artifact-name`、無ければ `<board>-<shield>`）。
+- 出力は `firmware/<basename>/<artifact-name>.uf2`（`artifact-name` は `build.yaml`、無ければ `<board>-<shield>`）。
 - ツールチェーンイメージは自動判定（下記）。`IMAGE=...` で上書き可。
 
 ### 書き込み（--flash）
@@ -77,9 +77,9 @@ git clone https://github.com/sekigon-gonnoc/zmk-keyboard-torabo-tsuki-lp.git \
 ```
 builder/
 ├── build.sh        # ビルド本体（build.yaml 解析 → イメージ判定 → コンテナで west build）
-├── keyboards/      # キーボードリポジトリの clone 先（git 管理外）
-├── .workspaces/    # 機種ごとの west workspace（zmk/zephyr/modules 展開先、git 管理外）
-└── firmware/       # 出力 .uf2（git 管理外）
+├── keyboards/      # キーボードリポジトリの clone 先（<name>/ ごと、git 管理外）
+├── .workspaces/    # 機種ごとの west workspace（<name>/ ごと、zmk/zephyr/modules 展開先、git 管理外）
+└── firmware/       # 出力 .uf2（<name>/ ごと、git 管理外）
 ```
 
 - `zmk/zephyr/modules` は機種ごとに `.workspaces/<name>/` に展開（各 ~4GB）。不要になったら
